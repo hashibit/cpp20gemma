@@ -130,14 +130,23 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (tok.entries.size() != cfg.vocab_size) {
+        std::fprintf(stderr, "gemma: tokenizer vocab %zu != model vocab %u\n", tok.entries.size(), cfg.vocab_size);
+        return 1;
+    }
+
     std::string text = a.chat_format ? wrap_chat(a.prompt) : a.prompt;
     std::vector<uint32_t> prompt_toks = tok.encode(text);
+    if (prompt_toks.empty()) {
+        std::fprintf(stderr, "gemma: prompt is empty\n");
+        return 1;
+    }
 
     uint64_t seed = a.seed ? a.seed : (uint64_t)std::time(nullptr) ^ (uint64_t)std::clock();
     Sampler sampler(seed);
 
-    Model model(weights, std::min(cfg.max_seq_len, a.max_cache_len));
-    const uint32_t n_ctx = std::min(cfg.max_seq_len, a.max_cache_len);
+    Model model(weights, a.max_cache_len);
+    const uint32_t n_ctx = model.n_ctx;
     if (prompt_toks.size() > n_ctx) {
         std::fprintf(stderr, "gemma: prompt is %zu tokens but the cache cap is %u\n", prompt_toks.size(), n_ctx);
         return 1;

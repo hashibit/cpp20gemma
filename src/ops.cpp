@@ -55,10 +55,9 @@ void RopeCache::apply(float* x, uint32_t pos) const {
 // Activations
 // ---------------------------------------------------------------------------
 float silu(float x) {
-    // x * sigmoid(x); computed as x / (1 + exp(-x)) is less accurate for
-    // large negative x, so use the exp form with the standard overflow guard.
-    float e = std::exp(x);
-    return x * e / (1.0f + e);
+    // x * sigmoid(x) = x / (1 + exp(-x)). This form does not overflow:
+    // exp(-x) -> inf gives -0, but x * e / (1 + e) gives inf / inf = NaN for x > ~88.
+    return x / (1.0f + std::exp(-x));
 }
 
 void silu_inplace(float* x, size_t n) {

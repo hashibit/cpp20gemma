@@ -38,8 +38,7 @@ float dot_i8_f32(const int8_t* w, const float* x, size_t n, float scale) {
     for (; i + 8 <= n; i += 8) {
         __m256 xv = _mm256_loadu_ps(x + i);
         __m128i w8 = _mm_loadl_epi64((const __m128i*)(w + i));
-        __m256i w16 = _mm256_cvtepi8_epi16(w8);
-        __m256 wf = _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(w16));
+        __m256 wf = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(w8));
         acc = _mm256_fmadd_ps(xv, wf, acc);
     }
     __m128 lo = _mm256_castps256_ps128(acc);
@@ -113,8 +112,7 @@ void dequant_row(const int8_t* w, float scale, float* out, size_t n) {
     size_t i = 0;
     for (; i + 8 <= n; i += 8) {
         __m128i w8 = _mm_loadl_epi64((const __m128i*)(w + i));
-        __m256i w16 = _mm256_cvtepi8_epi16(w8);
-        _mm256_storeu_ps(out + i, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(w16)), sv));
+        _mm256_storeu_ps(out + i, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(w8)), sv));
     }
     for (; i < n; i++) out[i] = (float)w[i] * scale;
 #else

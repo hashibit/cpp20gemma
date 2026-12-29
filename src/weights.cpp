@@ -25,7 +25,9 @@ struct Cursor {
     }
 };
 
-bool read_whole_file(const char* path, std::vector<char>& out) {
+// Read the whole file straight into a 64B-aligned buffer (one allocation,
+// one read: no second copy of the weights in memory).
+bool read_whole_file(const char* path, AlignedBuffer& out, size_t& file_size) {
     FILE* f = std::fopen(path, "rb");
     if (!f) {
         std::fprintf(stderr, "gemma: cannot open weights file: %s\n", path);
@@ -38,8 +40,13 @@ bool read_whole_file(const char* path, std::vector<char>& out) {
         std::fclose(f);
         return false;
     }
-    out.resize((size_t)size);
-    if (size > 0 && std::fread(out.data(), 1, (size_t)size, f) != (size_t)size) {
+    file_size = (size_t)size;
+    if (!out.alloc(file_size)) {
+        std::fprintf(stderr, "gemma: out of memory allocating %zu bytes for weights\n", file_size);
+        std::fclose(f);
+        return false;
+    }
+    if (file_size > 0 && std::fread(out.ptr, 1, file_size, f) != file_size) {
         std::fprintf(stderr, "gemma: short read on %s\n", path);
         std::fclose(f);
         return false;
@@ -71,8 +78,13 @@ bool valid_header(const fmt::WeightsHeader& h) {
         std::fprintf(stderr, "gemma: n_heads (%u) must be a multiple of n_kv_heads (%u)\n", h.n_heads, h.n_kv_heads);
         return false;
     }
-    if (h.head_dim != h.dim / h.n_heads) {
-        std::fprintf(stderr, "gemma: head_dim %u != dim/n_heads = %u\n", h.head_dim, h.dim / h.n_heads);
+    if (h.dim % h.n_heads != 0 || h.head_dim != h.dim / h.n_heads) {
+        std::fprintf(stderr, "gemma: head_dim %u must equal dim/n_heads (dim %u, n_heads %u)\n", h.head_dim, h.dim,
+                     h.n_heads);
+        return false;
+    }
+    if (h.head_dim % 2 != 0) {
+        std::fprintf(stderr, "gemma: head_dim %u must be even for RoPE\n", h.head_dim);
         return false;
     }
     return true;
@@ -98,16 +110,16 @@ size_t Weights::expected_file_size(const ModelConfig& cfg) {
 }
 
 bool Weights::load(const char* path) {
-    std::vector<char> file;
-    if (!read_whole_file(path, file)) return false;
+    size_t file_size = 0;
+    if (!read_whole_file(path, buf, file_size)) return false;
 
-    if (file.size() < sizeof(fmt::WeightsHeader)) {
+    if (file_size < sizeof(fmt::WeightsHeader)) {
         std::fprintf(stderr, "gemma: weights file too small for header: %s\n", path);
         return false;
     }
 
     fmt::WeightsHeader h;
-    std::memcpy(&h, file.data(), sizeof(h));
+    std::memcpy(&h, buf.ptr, sizeof(h));
     if (!valid_header(h)) return false;
 
     ModelConfig c;
@@ -122,17 +134,11 @@ bool Weights::load(const char* path) {
     c.rope_base = h.rope_base;
 
     size_t expected = expected_file_size(c);
-    if (file.size() != expected) {
+    if (file_size != expected) {
         std::fprintf(stderr, "gemma: weights file size %zu != expected %zu (shape mismatch or truncated file)\n",
-                     file.size(), expected);
+                     file_size, expected);
         return false;
     }
-
-    if (!buf.alloc(file.size())) {
-        std::fprintf(stderr, "gemma: out of memory allocating %zu bytes for weights\n", file.size());
-        return false;
-    }
-    std::memcpy(buf.ptr, file.data(), file.size());
     cfg = c;
 
     // Walk the tensor section and build descriptors.

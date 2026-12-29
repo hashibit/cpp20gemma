@@ -2,7 +2,7 @@
 //
 // Three compile-time paths sharing one algorithm:
 //   - NEON  (arm64, this Mac): int8 -> int16 -> int32 -> f32 widen + FMLA
-//   - AVX2  (x86-64): _mm256_cvtepi8_epi16 + _mm256_fmadd_ps
+//   - AVX2  (x86-64): _mm256_cvtepi8_epi32 + _mm256_fmadd_ps
 //   - scalar fallback everywhere else
 //
 // Key trick: compute the dot product against the raw int8

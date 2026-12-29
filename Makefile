@@ -3,6 +3,8 @@
 
 CXX      := clang++
 CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -fno-exceptions
+# -MMD -MP: the compiler writes header dependencies to build/*.d.
+DEPFLAGS := -MMD -MP
 
 # NEON + FMA are part of the arm64 baseline, so nothing extra is needed there
 # (and -march=native has known quirks on Apple clang). x86-64 gets the AVX2
@@ -21,17 +23,17 @@ all: gemma unittests integration
 build:
 	mkdir -p build
 
-build/%.o: src/%.cpp src/%.h src/config.h src/tensor.h | build
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+build/%.o: src/%.cpp | build
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 
 build/gemma: src/main.cpp $(OBJ) | build
-	$(CXX) $(CXXFLAGS) src/main.cpp $(OBJ) -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) src/main.cpp $(OBJ) -o $@
 
 build/unit_tests: tests/unit_tests.cpp $(OBJ) | build
-	$(CXX) $(CXXFLAGS) -Isrc tests/unit_tests.cpp $(OBJ) -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -Isrc tests/unit_tests.cpp $(OBJ) -o $@
 
 build/integration: tests/integration.cpp $(OBJ) | build
-	$(CXX) $(CXXFLAGS) -Isrc tests/integration.cpp $(OBJ) -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -Isrc tests/integration.cpp $(OBJ) -o $@
 
 gemma: build/gemma
 unittests: build/unit_tests
@@ -48,5 +50,7 @@ test: gemma unittests integration golden
 
 clean:
 	rm -rf build weights tests/golden
+
+-include $(wildcard build/*.d)
 
 .PHONY: all gemma unittests integration golden test clean

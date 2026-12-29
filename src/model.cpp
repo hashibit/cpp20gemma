@@ -90,6 +90,9 @@ Model::Model(const Weights& weights, uint32_t n_ctx_) : w(weights) {
 }
 
 void Model::forward_token(uint32_t token, uint32_t pos) {
+    // The KV cache and the scores buffer hold n_ctx positions.
+    if (pos >= n_ctx) fail("position exceeds the KV cache size (n_ctx)");
+
     if (token >= cfg.vocab_size) {
         if (!pos_warned) {
             warn("token id out of vocab range; using id 0");

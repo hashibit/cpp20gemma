@@ -148,7 +148,7 @@ TEST(weights_loader) {
 
 TEST(matmul_i8) {
     std::vector<char> f = read_file(g_golden + "/mm_i8.bin");
-    CHECK_EQ(f.size(), 16 * 32 + 4 + 32 * 4 + 16 * 4);
+    CHECK_EQ(f.size(), 16u * 32 + 4 + 32 * 4 + 16 * 4);
     const int8_t* W = (const int8_t*)f.data();
     float scale;
     std::memcpy(&scale, f.data() + 16 * 32, 4);
@@ -178,7 +178,7 @@ TEST(matmul_i8) {
 
 TEST(matmul_f32) {
     std::vector<char> f = read_file(g_golden + "/mm_f32.bin");
-    CHECK_EQ(f.size(), 16 * 32 * 4 + 32 * 4 + 16 * 4);
+    CHECK_EQ(f.size(), 16u * 32 * 4 + 32 * 4 + 16 * 4);
     const float* W = (const float*)f.data();
     const float* x = (const float*)(f.data() + 16 * 32 * 4);
     const float* y = (const float*)(f.data() + 16 * 32 * 4 + 32 * 4);
@@ -236,6 +236,12 @@ TEST(silu_geglu_test) {
     auto o = read_f32(g_golden + "/geglu_out.bin");
     geglu_inplace(g.data(), u.data(), g.size());
     for (size_t i = 0; i < g.size(); i++) CHECK_NEAR(g[i], o[i], 1e-4f, 1e-5f);
+
+    // large inputs: exp overflow must not give NaN
+    CHECK_NEAR(silu(100.0f), 100.0f, 1e-4f, 1e-6f);
+    CHECK_NEAR(silu(1000.0f), 1000.0f, 1e-4f, 1e-6f);
+    CHECK_NEAR(silu(-100.0f), 0.0f, 1e-6f, 0.0f);
+    CHECK_NEAR(silu(-1000.0f), 0.0f, 1e-6f, 0.0f);
 }
 
 TEST(softmax_test) {
@@ -414,6 +420,21 @@ TEST(sampler_test) {
     // min-p draws must match the Python reference exactly (shared RNG stream)
     Sampler s2(42);
     for (int i = 0; i < 8; i++) CHECK_EQ(s2.min_p(logits, 0.7, 0.1), draws_g[i]);
+
+    // renormalization: two equal candidates hold only ~2% of the mass, the
+    // other 998 tokens fall below the threshold. Each candidate must get ~50%.
+    std::vector<float> two(1000, 0.0f);
+    two[0] = two[1] = std::log(10.0f);
+    Sampler s3(7);
+    int n0 = 0, n_other = 0;
+    const int kDraws = 4000;
+    for (int i = 0; i < kDraws; i++) {
+        uint32_t id = s3.min_p(two, 1.0, 0.5);
+        if (id == 0) n0++;
+        else if (id != 1) n_other++;
+    }
+    CHECK_EQ(n_other, 0);
+    CHECK(n0 > kDraws * 45 / 100 && n0 < kDraws * 55 / 100);
 }
 
 TEST(tokenizer_test) {
@@ -466,6 +487,6 @@ int main(int argc, char** argv) {
     if (g_fail == 0)
         std::printf("ALL %d TESTS PASSED\n", g_count);
     else
-        std::printf("%d/%d TESTS FAILED (%d assertion failures)\n", g_fail, g_count, g_fail);
+        std::printf("TESTS FAILED: %d assertion failures in %d tests\n", g_fail, g_count);
     return g_fail ? 1 : 0;
 }

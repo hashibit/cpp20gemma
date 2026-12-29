@@ -44,8 +44,12 @@ uint32_t Sampler::min_p(std::span<const float> logits, double temp, double min_p
         if (scratch[i] >= thr) cands.push_back((uint32_t)i);
     if (cands.empty()) cands.push_back(greedy(logits));
 
-    // Double-precision cumulative walk, same accumulation order as Python.
-    const double u = rng.uniform();
+    // Renormalize over the candidates: scale u by their total mass. Without
+    // this, all mass below the threshold falls through to cands.back().
+    // Double-precision walk, same accumulation order as Python.
+    double total = 0.0;
+    for (uint32_t c : cands) total += (double)scratch[c];
+    const double u = rng.uniform() * total;
     double cum = 0.0;
     for (uint32_t c : cands) {
         cum += (double)scratch[c];

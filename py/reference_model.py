@@ -81,8 +81,8 @@ def rmsnorm(x, gamma):
 
 def silu(x):
     x = np.asarray(x, np.float32)
-    e = np.exp(x)
-    return (x * e / (np.float32(1.0) + e)).astype(np.float32)
+    with np.errstate(over="ignore"):
+        return (x / (np.float32(1.0) + np.exp(-x))).astype(np.float32)
 
 
 def softmax(x):
@@ -122,7 +122,10 @@ def min_p_sample(logits, temp, min_p, rng):
     cands = np.nonzero(p >= thr)[0]
     if len(cands) == 0:
         cands = np.array([int(np.argmax(logits))])
-    u = rng.uniform()
+    total = 0.0
+    for c in cands:
+        total += float(p[c])
+    u = rng.uniform() * total
     cum = 0.0
     for c in cands:
         cum += float(p[c])
