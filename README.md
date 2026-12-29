@@ -129,6 +129,7 @@ make test
 src/          C++ engine: config / weights / kernel / ops / kv_cache / tokenizer / sampler / model / main
 py/           Python: test-weight generation, NumPy reference implementation, golden generation, safetensors/sentencepiece conversion
 tests/        Unit tests, integration test, data generation and run scripts
+train/        Train a small model on guji-data (CUDA/MPS/CPU); see train/README.md
 ```
 
 ## Known limitations
