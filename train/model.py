@@ -12,8 +12,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 EPS = 1e-6
-CFG = dict(n_layers=8, dim=384, n_heads=6, n_kv_heads=2, mlp_dim=1536,
-           vocab_size=8261, max_seq_len=512, head_dim=64, rope_base=10000.0)
+_BASE = dict(vocab_size=8261, max_seq_len=512, head_dim=64, rope_base=10000.0)
+CONFIGS = {  # head_dim must equal dim / n_heads; vocab_size must equal prep.py's value
+    "24m": dict(_BASE, n_layers=8, dim=384, n_heads=6, n_kv_heads=2, mlp_dim=1536),
+    "70m": dict(_BASE, n_layers=10, dim=640, n_heads=10, n_kv_heads=2, mlp_dim=2560),
+}
+CFG = CONFIGS["24m"]
 
 
 def rmsnorm(x, g):

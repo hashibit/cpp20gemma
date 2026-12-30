@@ -17,6 +17,7 @@ machine. Do not use a rented cloud GPU or a public file share.
 | `model.py` | PyTorch model. It has the same math as the engine. `CFG` sets the model size. |
 | `train.py` | Trains for a fixed time. Selects CUDA, then MPS, then CPU. |
 | `export.py` | Writes GMW1 weights. Measures the INT8 loss on the validation rows. |
+| `eval.py` | Asks `build/gemma` 40 questions of each kind and counts the correct answers. |
 
 ## Setup
 
@@ -45,23 +46,31 @@ python train/train.py --minutes 55                      # translation model, fro
 python train/export.py                                  # -> train/out/weights.bin
 python train/train.py --minutes 45 --task qa --init train/out/ckpt.pt   # QA fine-tune
 python train/export.py --task qa                        # -> train/out/weights_qa.bin
+make && python train/eval.py --data ../guji-data --weights train/out/weights_qa.bin
 ```
 
 `train.py` prints the device on the first line. Make sure it shows `cuda` on a GPU machine.
 
 Options for `train.py`:
 - `--minutes N`: the time budget. The learning rate follows a cosine curve over this time.
+- `--size 24m|70m`: the model size from `CONFIGS` in `model.py` (default 24m). Other sizes add
+  a suffix to the file names, for example `ckpt_70m.pt` and `weights_70m_qa.bin`.
+  Give the same `--size` to `export.py`.
 - `--batch N`: the batch size (default 32).
 - `--compile`: use `torch.compile`. This works best with CUDA on Linux.
 - `--task qa --init <ckpt>`: fine-tune on the QA data, from a checkpoint.
+
+`train.py` measures the validation loss every 500 steps. It saves the checkpoint only when
+the loss is lower than before. Thus the kept checkpoint is the best one, also after overfitting.
 
 ## Training on an RTX 4080 Super (16 GB)
 
 - Speed: expect 5 to 10 times the speed of an M4 Pro GPU.
 - Batch: use `--batch 64` or more.
 - Precision: the scripts use bf16 autocast. Ada GPUs support bf16.
-- Model size: 16 GB is enough for a model of 100M to 200M parameters. To change the size,
-  edit `CFG` in `model.py`: `n_layers`, `dim`, `n_heads`, `n_kv_heads`, `mlp_dim`.
+- Model size: 16 GB is enough for a model of 100M to 200M parameters. Start with `--size 70m`.
+  To add a size, add an entry to `CONFIGS` in `model.py`: `n_layers`, `dim`, `n_heads`,
+  `n_kv_heads`, `mlp_dim`. A size other than 24m uses the peak LR 8e-4.
   `head_dim` must equal `dim / n_heads`. `vocab_size` must equal the value that `prep.py` prints.
   A checkpoint of one size cannot be the `--init` of another size.
 - Data: the corpus has about 34M tokens. A larger model learns more only with more epochs.
@@ -109,22 +118,37 @@ Supported prompt forms:
   It covers 99.986% of the characters. Other characters use the byte tokens.
 - Sample format: the engine's `--chat_format` template. `<end_of_turn>` is the EOS token.
 
-## Results (24M model, M4 Pro GPU)
+## Results (M4 Pro GPU)
 
-| Run | Time | Validation loss | INT8 loss increase |
-|---|---|---|---|
-| Translation | 55 min, 3103 steps, 1.2 epochs | 2.27 | +0.004 |
-| QA fine-tune | 45 min, 2333 steps | 1.88 | +0.004 |
+| Model | Run | Time | Validation loss | INT8 loss increase |
+|---|---|---|---|---|
+| 24M | Translation | 55 min, 3103 steps, 1.2 epochs | 2.27 | +0.004 |
+| 24M | QA fine-tune | 45 min, 2333 steps | 1.88 | +0.004 |
+| 70M | Translation | 270 min, 8770 steps, 3.5 epochs | 2.14 | +0.003 |
+| 70M | QA fine-tune | 150 min, 4939 steps, 6.4 epochs | 2.24 (best 1.82 at step 2000) | +0.004 |
+| 70M | QA fine-tune | 45 min, 889 steps, 1.15 epochs | 1.74 | +0.002 |
+
+The 70M QA loss rose after about 2.5 epochs: the model overfits. The validation split of the
+70M runs is a little different from the 24M runs, so compare the losses only approximately.
 
 The C++ greedy output is identical to the PyTorch output with the same INT8 weights (5 of 5 prompts).
 
-QA accuracy (40 questions per row, greedy):
+QA accuracy (40 questions per cell, greedy, `eval.py`):
 
-| Question | Held-out chapters | Trained chapters |
-|---|---|---|
-| Source: correct book | 23 | 27 |
-| Source: correct book and chapter | 0 | 14 |
-| Word gloss: exact match | 2 | 0 |
+| Question | 24M | 70M, 6.4 epochs | 70M, 1.15 epochs |
+|---|---|---|---|
+| Held-out chapters: correct book | 23 | 25 | 21 |
+| Trained chapters: correct book | 27 | 21 | 22 |
+| Trained chapters: correct book and chapter | 14 | 8 | 2 |
+| Held-out chapters: correct book and chapter | 0 | 0 | 0 |
+| Word gloss: exact match (both chapter sets) | 2 | 3 | 3 |
+
+- With 40 questions, a difference of 3 or 4 can be noise.
+- The model must see a chapter name many times to remember it. Thus the run with the
+  fewest epochs is the worst at "book and chapter".
+- The validation loss measures the held-out chapters only. It does not measure memory of the
+  trained chapters.
+- The 70M model translates better than the 24M model. QA is not reliable with any of the three models.
 
 The exact-match rate for glosses is low partly because the reference notes often explain
 more words than the question asks about.

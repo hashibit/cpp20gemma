@@ -14,18 +14,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "py"))
 from common import quantize, write_weights  # noqa: E402
 from reference_model import TokenizerRef  # noqa: E402
-from model import CFG, GujiModel  # noqa: E402
+from model import CONFIGS, GujiModel  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", default=os.path.join(ROOT, "train", "out"))
 ap.add_argument("--task", choices=["translate", "qa"], default="translate")
+ap.add_argument("--size", choices=list(CONFIGS), default="24m")
 args = ap.parse_args()
+CFG = CONFIGS[args.size]
+SUF = "" if args.size == "24m" else f"_{args.size}"
 TAG = "_qa" if args.task == "qa" else ""
 
-model = GujiModel()
-model.load_state_dict(torch.load(os.path.join(args.out, f"ckpt{TAG}.pt"), map_location="cpu"))
+model = GujiModel(CFG)
+model.load_state_dict(torch.load(os.path.join(args.out, f"ckpt{SUF}{TAG}.pt"), map_location="cpu"))
 model.eval()
-wpath = os.path.join(args.out, f"weights{TAG}.bin")
+wpath = os.path.join(args.out, f"weights{SUF}{TAG}.bin")
 write_weights(wpath, CFG, model.engine_tensors())
 print(f"wrote {wpath}  {os.path.getsize(wpath) // 1024} KiB")
 
